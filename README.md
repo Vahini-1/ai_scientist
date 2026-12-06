@@ -47,10 +47,8 @@ Backend reads environment variables via `backend/src/env.ts` and requires keys f
 - `SEMANTIC_SCHOLAR_API_KEY`
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
-- `AZURE_OPENAI_ENDPOINT`
-- `AZURE_OPENAI_API_KEY`
-- `AZURE_OPENAI_DEPLOYMENT`
-- `AZURE_OPENAI_API_VERSION` (default exists but still must be set in env if you want to override)
+- `GROQ_API_KEY`
+- `GROQ_MODEL` (defaults to `llama-3.3-70b-versatile`)
 
 Create/update:
 
@@ -102,7 +100,7 @@ The backend gathers grounding context before generating the final plan:
 - Tavily general searches
 - Expert memory corrections (Supabase)
 
-### Token safety (Azure context length)
+### Token safety (Groq context length)
 
 If you see:
 
@@ -111,7 +109,7 @@ If you see:
 It means the prompt payload was too large.
 
 Fix in this repo:
-- `backend/src/azure.ts` prunes and strips large search payloads (especially `raw_content`) before sending the request to Azure.
+- `backend/src/azure.ts` prunes and strips large search payloads (especially `raw_content`) before sending the request to Groq.
 
 ## Export
 
@@ -147,9 +145,9 @@ Most common causes:
 - **Runtime error** in the browser (check devtools console).
   - A common symptom is “ReferenceError: X is not defined” from a missing import in a component.
 
-### “Azure model returned no content”
+### “Groq model returned no content”
 
-Azure sometimes returns data in alternate shapes (e.g., tool calls) rather than `message.content`.
+Groq sometimes returns data in alternate shapes (e.g., tool calls) rather than `message.content`.
 The backend uses a robust extractor in `backend/src/azure.ts` to handle these cases.
 
 ## Deployment / Routing
