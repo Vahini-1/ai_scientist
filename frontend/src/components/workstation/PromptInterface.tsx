@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { toast } from "sonner";
 import { useWorkstation } from "@/context/workstation-context";
 import { fetchNoveltyCheck, type NoveltyCheckResult } from "@/lib/novelty";
 
