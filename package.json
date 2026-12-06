@@ -1,4 +1,9 @@
 {
+  "name": "ai-scientist",
+  "private": true,
+  "scripts": {
+    "build": "npm run build --prefix frontend"
+  },
   "dependencies": {
     "docx": "^9.6.1",
     "html2canvas": "^1.4.1",
