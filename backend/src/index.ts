@@ -173,10 +173,14 @@ app.post("/api/generate-plan", async (req, res) => {
   }
 });
 
-app.listen(env.PORT, () => {
-  // eslint-disable-next-line no-console
-  console.log(`Backend listening on http://localhost:${env.PORT}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(env.PORT, () => {
+    // eslint-disable-next-line no-console
+    console.log(`Backend listening on http://localhost:${env.PORT}`);
+  });
+}
+
+export default app;
 
 function simpleOverlapScore(a: string, b: string) {
   const toks = (s: string) =>
