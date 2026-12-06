@@ -25,10 +25,20 @@ export function PromptInterface() {
   const onGenerate = async () => {
     if (!hypothesis.trim()) return;
     setChecking(true);
+    
+    let noveltyRes: NoveltyCheckResult | null = null;
     try {
-      const res = await fetchNoveltyCheck(hypothesis.trim());
-      setNovelty(res);
-      await generateReport(hypothesis.trim(), constraints, res);
+      try {
+        noveltyRes = await fetchNoveltyCheck(hypothesis.trim());
+        setNovelty(noveltyRes);
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        toast.error("Novelty check failed; still generating the plan.", { description: message });
+      }
+      await generateReport(hypothesis.trim(), constraints, noveltyRes);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      toast.error("Could not generate a plan.", { description: message });
     } finally {
       setChecking(false);
     }
