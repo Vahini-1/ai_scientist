@@ -1,5 +1,11 @@
-import "dotenv/config";
+import { config as loadEnv } from "dotenv";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+loadEnv({ path: path.resolve(here, "../.env") });
+loadEnv();
 
 const EnvSchema = z.object({
   PORT: z.coerce.number().default(8787),
@@ -15,5 +21,10 @@ const EnvSchema = z.object({
   GROQ_MODEL: z.string().min(1).default("openai/gpt-oss-120b"),
 });
 
-export const env = EnvSchema.parse(process.env);
+const parsed = EnvSchema.safeParse(process.env);
+if (!parsed.success) {
+  const missing = parsed.error.issues.map((i) => i.path.join(".")).join(", ");
+  throw new Error(`Missing or invalid environment variables: ${missing}`);
+}
+export const env = parsed.data;
 
