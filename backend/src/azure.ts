@@ -1,11 +1,21 @@
 import { env } from "./env.js";
 import { PlanSchema, type Plan } from "./schema.js";
 
-function buildChatCompletionsUrl() {
-  const base = env.AZURE_OPENAI_ENDPOINT.replace(/\/+$/, "");
-  const dep = encodeURIComponent(env.AZURE_OPENAI_DEPLOYMENT);
-  const apiVersion = encodeURIComponent(env.AZURE_OPENAI_API_VERSION);
-  return `${base}/openai/deployments/${dep}/chat/completions?api-version=${apiVersion}`;
+const GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions";
+
+async function groqChat(body: Record<string, unknown>) {
+  const res = await fetch(GROQ_CHAT_URL, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      Authorization: `Bearer ${env.GROQ_API_KEY}`,
+    },
+    body: JSON.stringify({
+      model: env.GROQ_MODEL,
+      ...body,
+    }),
+  });
+  return res;
 }
 
 function extractJsonFromText(text: string): unknown {
@@ -62,7 +72,7 @@ export async function generatePlanWithAzureClaude(args: {
   // --- END TOKEN SAFETY ---
 
   const baseSystemLines = [
-    "You are GPT-5.1-Codex acting as The AI Scientist backend planner.",
+    "You are Llama 3.3 70B acting as The AI Scientist backend planner.",
     "Return ONLY valid JSON. No markdown. No code fences. No extra keys.",
     "Citations must be URLs or DOIs as strings inside citations arrays.",
     "Be concrete and lab-actionable; derive realistic duration from the hypothesis and constraints.",
@@ -149,28 +159,19 @@ export async function generatePlanWithAzureClaude(args: {
     }),
   ].join("\n");
 
-  const url = buildChatCompletionsUrl();
-
-  async function callAzurePlan(systemContent: string, userContent: string, maxTokens: number) {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "api-key": env.AZURE_OPENAI_API_KEY,
-      },
-      body: JSON.stringify({
-        temperature: 0.2,
-        max_completion_tokens: maxTokens,
-        messages: [
-          { role: "system", content: systemContent },
-          { role: "user", content: userContent },
-        ],
-        response_format: { type: "json_object" },
-      }),
+  async function callGroqPlan(systemContent: string, userContent: string, maxTokens: number) {
+    const res = await groqChat({
+      temperature: 0.2,
+      max_tokens: maxTokens,
+      messages: [
+        { role: "system", content: systemContent },
+        { role: "user", content: userContent },
+      ],
+      response_format: { type: "json_object" },
     });
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
-      throw new Error(`Azure model call failed (${res.status}): ${errText}`);
+      throw new Error(`Groq model call failed (${res.status}): ${errText}`);
     }
     const data = (await res.json()) as any;
     const finishReason = data?.choices?.[0]?.finish_reason;
@@ -187,18 +188,18 @@ export async function generatePlanWithAzureClaude(args: {
     "Use generic but plausible entries instead of long explanations.",
   ].join("\n");
 
-  const primary = await callAzurePlan(baseSystem, user, 6500);
+  const primary = await callGroqPlan(baseSystem, user, 6500);
 
   let finishReason = primary.finishReason;
   let content = primary.content;
   if (!content) {
     if (finishReason === "length") {
-      const retry = await callAzurePlan(compactSystem, user, 6500);
+      const retry = await callGroqPlan(compactSystem, user, 6500);
       finishReason = retry.finishReason;
       content = retry.content;
     }
     if (!content) {
-      throw new Error(`Azure model returned no content (finish_reason=${String(finishReason ?? "unknown")})`);
+      throw new Error(`Groq model returned no content (finish_reason=${String(finishReason ?? "unknown")})`);
     }
   }
 
@@ -207,10 +208,10 @@ export async function generatePlanWithAzureClaude(args: {
     parsed = JSON.parse(content);
   } catch {
     if (finishReason === "length") {
-      const retry = await callAzurePlan(compactSystem, user, 6500);
+      const retry = await callGroqPlan(compactSystem, user, 6500);
       finishReason = retry.finishReason;
       content = retry.content;
-      if (!content) throw new Error(`Azure model returned no content (finish_reason=${String(finishReason ?? "unknown")})`);
+      if (!content) throw new Error(`Groq model returned no content (finish_reason=${String(finishReason ?? "unknown")})`);
       parsed = JSON.parse(content);
     } else {
       parsed = extractJsonFromText(content);
@@ -223,22 +224,22 @@ export async function generatePlanWithAzureClaude(args: {
   // If the model truncated, a repair prompt is likely to be too large/unreliable.
   // Prefer a compact retry that regenerates cleanly within caps.
   if (finishReason === "length") {
-    const retry = await callAzurePlan(compactSystem, user, 6500);
+    const retry = await callGroqPlan(compactSystem, user, 6500);
     const retryContent = retry.content;
     if (!retryContent) {
-      throw new Error(`Azure model returned no content (finish_reason=${String(retry.finishReason ?? "unknown")})`);
+      throw new Error(`Groq model returned no content (finish_reason=${String(retry.finishReason ?? "unknown")})`);
     }
     const retryParsed = JSON.parse(retryContent);
     return PlanSchema.parse(retryParsed);
   }
 
-  const repair = await callAzurePlan(
+  const repair = await callGroqPlan(
     baseSystem,
     "Fix this to be VALID JSON matching the required schema EXACTLY. Output ONLY JSON.\n\n" + content,
     6500
   );
   if (!repair.content) {
-    throw new Error(`Azure repair call returned no content (finish_reason=${String(repair.finishReason ?? "unknown")})`);
+    throw new Error(`Groq repair call returned no content (finish_reason=${String(repair.finishReason ?? "unknown")})`);
   }
   const repairedParsed = JSON.parse(repair.content);
   return PlanSchema.parse(repairedParsed);
@@ -266,37 +267,29 @@ function pruneTavilyLike(input: any, maxResults: number, maxTextChars: number) {
 }
 
 export async function summarizeEditWithAzure(args: { before: string; after: string }) {
-  const url = buildChatCompletionsUrl();
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "api-key": env.AZURE_OPENAI_API_KEY,
-    },
-    body: JSON.stringify({
-      temperature: 0,
-      max_completion_tokens: 400,
-      response_format: { type: "json_object" },
-      messages: [
-        {
-          role: "system",
-          content:
-            "Summarize user edits for memory storage. Output ONLY JSON with keys: before, after. Keep both concise and focused on the changed meaning.",
-        },
-        {
-          role: "user",
-          content: JSON.stringify(args),
-        },
-      ],
-    }),
+  const res = await groqChat({
+    temperature: 0,
+    max_tokens: 400,
+    response_format: { type: "json_object" },
+    messages: [
+      {
+        role: "system",
+        content:
+          "Summarize user edits for memory storage. Output ONLY JSON with keys: before, after. Keep both concise and focused on the changed meaning.",
+      },
+      {
+        role: "user",
+        content: JSON.stringify(args),
+      },
+    ],
   });
   if (!res.ok) {
     const txt = await res.text().catch(() => "");
-    throw new Error(`Azure summarize failed (${res.status}): ${txt}`);
+    throw new Error(`Groq summarize failed (${res.status}): ${txt}`);
   }
   const data = (await res.json()) as any;
   const content = extractModelText(data?.choices?.[0]);
-  if (!content) throw new Error("Azure summarize returned no content");
+  if (!content) throw new Error("Groq summarize returned no content");
   const parsed = JSON.parse(content);
   return {
     before: String(parsed?.before ?? args.before).slice(0, 800),
@@ -310,34 +303,26 @@ export async function chatWithPlanContext(args: {
   plan: unknown;
   noveltyStatus?: string;
 }) {
-  const url = buildChatCompletionsUrl();
   const system = [
     "You are an interactive scientific planning assistant.",
     "Reply concisely and specifically to the user message using the report context.",
     "If user asks for revision suggestions, provide concrete edits.",
   ].join("\n");
   const user = JSON.stringify(args);
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "api-key": env.AZURE_OPENAI_API_KEY,
-    },
-    body: JSON.stringify({
-      temperature: 0.3,
-      max_completion_tokens: 500,
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ],
-    }),
+  const res = await groqChat({
+    temperature: 0.3,
+    max_tokens: 500,
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content: user },
+    ],
   });
   if (!res.ok) {
     const txt = await res.text().catch(() => "");
-    throw new Error(`Azure chat failed (${res.status}): ${txt}`);
+    throw new Error(`Groq chat failed (${res.status}): ${txt}`);
   }
   const data = (await res.json()) as any;
   const content = extractModelText(data?.choices?.[0]);
-  if (!content) throw new Error("Azure chat returned no content");
+  if (!content) throw new Error("Groq chat returned no content");
   return content.trim();
 }
