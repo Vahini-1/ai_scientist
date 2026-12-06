@@ -72,7 +72,7 @@ export async function generatePlanWithAzureClaude(args: {
   // --- END TOKEN SAFETY ---
 
   const baseSystemLines = [
-    "You are Llama 3.3 70B acting as The AI Scientist backend planner.",
+    "You are The AI Scientist backend planner.",
     "Return ONLY valid JSON. No markdown. No code fences. No extra keys.",
     "Citations must be URLs or DOIs as strings inside citations arrays.",
     "Be concrete and lab-actionable; derive realistic duration from the hypothesis and constraints.",
