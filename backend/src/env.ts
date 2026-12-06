@@ -12,7 +12,7 @@ const EnvSchema = z.object({
 
   // Groq OpenAI-compatible chat completions
   GROQ_API_KEY: z.string().min(1),
-  GROQ_MODEL: z.string().min(1).default("llama-3.3-70b-versatile"),
+  GROQ_MODEL: z.string().min(1).default("openai/gpt-oss-120b"),
 });
 
 export const env = EnvSchema.parse(process.env);
